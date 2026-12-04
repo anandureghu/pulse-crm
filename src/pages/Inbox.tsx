@@ -30,6 +30,7 @@ import { parseSlashInput } from '../lib/slashCommands'
 import { formatProductCaption } from '../lib/shopifyProducts'
 import { InboxFiltersDialog } from '../components/InboxFiltersDialog'
 import type { Conversation, EnquiryStatus, Message, SendableProduct } from '../types'
+import { useBlacklist } from '../hooks/useBlacklist'
 
 function statusLabel(status: string): string {
   return status.replace(/_/g, ' ')
@@ -97,6 +98,9 @@ export default function Inbox() {
   const chunksRef = useRef<Blob[]>([])
   const [isRecording, setIsRecording] = useState(false)
   const [recordingSeconds, setRecordingSeconds] = useState(0)
+
+  const { blacklistedPhones, addEntry: addBlacklistEntry } = useBlacklist()
+  const [blacklisting, setBlacklisting] = useState(false)
 
   const messages = useMessages(selected)
   const conv = conversations.find((c) => c.id === selected)
@@ -215,10 +219,11 @@ export default function Inbox() {
 
   const filtered = conversations.filter((c) => {
     if (!matchesFilters(c)) return false
+    const phone = customerById.get(c.customerId)?.phone ?? ''
+    if (phone && blacklistedPhones.has(phone)) return false
     if (!search) return true
     const q = search.toLowerCase()
     const name = customerName(c).toLowerCase()
-    const phone = customerById.get(c.customerId)?.phone ?? ''
     const assignee = customerAssignee(c)?.toLowerCase() ?? ''
     const status = customerStatus(c)?.replace(/_/g, ' ') ?? ''
     const tags = (customerById.get(c.customerId)?.tags ?? []).join(' ').toLowerCase()
@@ -301,6 +306,26 @@ export default function Inbox() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [allMessages.length])
+
+  const handleBlacklist = async () => {
+    if (!selectedCustomer) return
+    setBlacklisting(true)
+    setActionsOpen(false)
+    try {
+      await addBlacklistEntry({
+        phone: selectedCustomer.phone,
+        name: customerName(conv!),
+        isGroup: selectedCustomer.isGroup,
+        addedAt: new Date().toISOString(),
+      })
+      setSelected(null)
+      toast('Chat blacklisted — it won\'t appear in Inbox', 'success')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to blacklist', 'error')
+    } finally {
+      setBlacklisting(false)
+    }
+  }
 
   const handleSend = async () => {
     if (!selected || sending || !conv) return
@@ -872,6 +897,14 @@ export default function Inbox() {
                         Copy number
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={handleBlacklist}
+                      disabled={blacklisting}
+                      className="w-full text-left px-3 py-2 hover:bg-red-50 text-red-600 disabled:opacity-40"
+                    >
+                      {blacklisting ? 'Blacklisting…' : 'Blacklist this chat'}
+                    </button>
                     {unstarredCount > 0 && (
                       <button
                         type="button"

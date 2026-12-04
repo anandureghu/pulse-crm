@@ -14,6 +14,10 @@ import { InboxShortcutsPanel } from '../components/InboxShortcutsPanel'
 import { useTenantStore, selectActiveInstance, selectOrgInstances } from '../store/tenantStore'
 import { reloadInstancesForOrgs } from '../lib/tenant'
 import { usePlatformEvolutionSettings } from '../hooks/usePlatformEvolutionSettings'
+import { useBlacklist } from '../hooks/useBlacklist'
+import { formatPhoneDisplay } from '../lib/phone'
+
+type SettingsTab = 'whatsapp' | 'integrations' | 'notifications' | 'blacklist'
 
 interface AiConfig {
   apiKey: string
@@ -81,6 +85,7 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 export default function Settings() {
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('whatsapp')
   const activeOrganizationId = useTenantStore((s) => s.activeOrganizationId)
   const activeInstanceId = useTenantStore((s) => s.activeInstanceId)
   const orgIds = useTenantStore(useShallow((s) => s.organizations.map((o) => o.id)))
@@ -533,16 +538,60 @@ export default function Settings() {
     }
   }
 
+  // ── Blacklist ──────────────────────────────────────────────────────────────
+  const { blacklist, removeEntry: removeBlacklistEntry } = useBlacklist()
+  const [blacklistRemoving, setBlacklistRemoving] = useState<string | null>(null)
+
+  const handleRemoveBlacklist = async (phone: string) => {
+    setBlacklistRemoving(phone)
+    try {
+      await removeBlacklistEntry(phone)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBlacklistRemoving(null)
+    }
+  }
+
+  const TABS: { id: SettingsTab; label: string }[] = [
+    { id: 'whatsapp', label: 'WhatsApp' },
+    { id: 'integrations', label: 'Integrations' },
+    { id: 'notifications', label: 'Notifications' },
+    { id: 'blacklist', label: `Blacklist${blacklist.length > 0 ? ` (${blacklist.length})` : ''}` },
+  ]
+
   return (
     <div className="p-4 sm:p-6 max-w-full min-w-0">
-      <h2 className="text-xl font-semibold text-gray-800 mb-6">Settings</h2>
-      <p className="text-sm text-gray-500 mb-4 max-w-2xl">
-        Configuring the active CRM instance
-        {crmInstance ? ` “${crmInstance.name}”` : ''}. Switch instances from the header.
-        Evolution API credentials are managed globally under{' '}
-        <Link to="/admin" className="text-green-600 hover:text-green-700 underline">Admin → Platform integration</Link>.
-      </p>
+      <h2 className="text-xl font-semibold text-gray-800 mb-4">Settings</h2>
+
+      {/* ── Tab bar ── */}
+      <div className="flex border-b border-gray-200 mb-6 -mx-4 sm:-mx-6 px-4 sm:px-6 overflow-x-auto">
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setSettingsTab(tab.id)}
+            className={`flex-shrink-0 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+              settingsTab === tab.id
+                ? 'border-green-500 text-green-700'
+                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       <div className="max-w-2xl space-y-5">
+
+        {/* ── WhatsApp tab ── */}
+        {settingsTab === 'whatsapp' && (<>
+        <p className="text-sm text-gray-500">
+          Configuring the active CRM instance
+          {crmInstance ? ` "${crmInstance.name}"` : ''}. Switch instances from the header.
+          Evolution API credentials are managed globally under{' '}
+          <Link to="/admin" className="text-green-600 hover:text-green-700 underline">Admin → Platform integration</Link>.
+        </p>
 
         {(!platformEvo?.apiUrl || !platformEvo?.apiKey) && (
           <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
@@ -552,7 +601,6 @@ export default function Settings() {
           </div>
         )}
 
-        {/* ── Alerts ── */}
         {error && (
           <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-600 flex items-start gap-2">
             <span className="mt-0.5 flex-shrink-0">⚠</span>
@@ -684,7 +732,7 @@ export default function Settings() {
                         )}
                         {isLinkedElsewhere && (
                           <span className="text-xs bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded-full">
-                            Linked to “{linkedCrm!.name}”
+                            Linked to "{linkedCrm!.name}"
                           </span>
                         )}
                         {/* Webhook badge */}
@@ -719,7 +767,7 @@ export default function Settings() {
                         <button
                           onClick={() => switchInstance(inst.instanceName)}
                           className="text-xs border border-amber-400 text-amber-700 px-2.5 py-1 rounded-lg hover:bg-amber-50"
-                          title={`Moves the link from “${linkedCrm!.name}” to “${crmInstance?.name ?? 'this workspace'}”`}
+                          title={`Moves the link from "${linkedCrm!.name}" to "${crmInstance?.name ?? 'this workspace'}"`}
                         >
                           Move to this workspace
                         </button>
@@ -781,6 +829,11 @@ export default function Settings() {
           </div>
         </div>
 
+        </>)}
+
+        {/* ── Integrations tab ── */}
+        {settingsTab === 'integrations' && (<>
+
         {/* ── Shopify ── */}
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <h3 className="font-semibold text-gray-700 mb-1">Shopify</h3>
@@ -834,8 +887,6 @@ export default function Settings() {
             </button>
           </div>
         </div>
-
-        <InboxShortcutsPanel />
 
         {/* ── AI Configuration ── */}
         <div className="bg-white rounded-xl border border-gray-200 p-5">
@@ -891,7 +942,61 @@ export default function Settings() {
           </div>
         </div>
 
+        </>)}
+
+        {/* ── Notifications tab ── */}
+        {settingsTab === 'notifications' && (<>
+
+        <InboxShortcutsPanel />
+
         <NotificationSettings />
+
+        </>)}
+
+        {/* ── Blacklist tab ── */}
+        {settingsTab === 'blacklist' && (
+        <div className="bg-white rounded-xl border border-gray-200 p-5">
+          <h3 className="font-semibold text-gray-700 mb-1">Blacklisted chats</h3>
+          <p className="text-xs text-gray-400 mb-4">
+            Blacklisted contacts and groups are hidden from the Inbox and won't generate noise.
+            Add a chat by opening it in the Inbox and choosing <strong>Actions → Blacklist this chat</strong>.
+          </p>
+
+          {blacklist.length === 0 ? (
+            <p className="text-sm text-gray-400 py-4 text-center border-2 border-dashed border-gray-200 rounded-lg">
+              No blacklisted chats yet.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {blacklist.map((entry) => (
+                <div
+                  key={entry.phone}
+                  className="flex items-center gap-3 px-3 py-2.5 rounded-lg border border-gray-100 bg-gray-50"
+                >
+                  <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-gray-500 flex-shrink-0 text-sm">
+                    {entry.isGroup ? '👥' : entry.name[0]?.toUpperCase() ?? '?'}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-gray-800 truncate">{entry.name}</p>
+                    <p className="text-xs text-gray-400 truncate">{formatPhoneDisplay(entry.phone) || entry.phone}</p>
+                  </div>
+                  {entry.isGroup && (
+                    <span className="text-[10px] bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded-full flex-shrink-0">Group</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveBlacklist(entry.phone)}
+                    disabled={blacklistRemoving === entry.phone}
+                    className="text-xs text-red-500 hover:text-red-700 border border-red-200 hover:bg-red-50 px-2 py-1 rounded-lg flex-shrink-0 disabled:opacity-40 transition-colors"
+                  >
+                    {blacklistRemoving === entry.phone ? '…' : 'Remove'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        )}
 
       </div>
 
