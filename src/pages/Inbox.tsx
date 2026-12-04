@@ -356,10 +356,12 @@ export default function Inbox() {
         setOptimistic((prev) => [...prev, tmpMsg])
         try {
           await sendMessageFn({ conversationId: selected, text: msgText })
-        } catch {
+        } catch (err) {
+          console.error('[sendMessage]', err)
           setOptimistic((prev) => prev.filter((m) => m.id !== tmpMsg.id))
           setText(msgText)
-          toast('Failed to send message', 'error')
+          const reason = err instanceof Error ? err.message : 'Failed to send message'
+          toast(reason, 'error')
         }
       }
     } finally {
