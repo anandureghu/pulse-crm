@@ -66,9 +66,9 @@ export async function sendMessageFn(body: {
     .from('customers').select('phone, is_group').eq('id', conv.customer_id).single()
   if (!customer) throw new Error('Customer not found')
 
-  // Groups use @g.us JID; individuals use normalised phone + @s.whatsapp.net
+  // Groups: phone may already be stored as full JID (xxx@g.us); avoid doubling the suffix
   const to = customer.is_group
-    ? `${customer.phone}@g.us`
+    ? customer.phone.includes('@') ? customer.phone : `${customer.phone}@g.us`
     : `${normalizePhoneForStorage(customer.phone)}@s.whatsapp.net`
 
   let evoMsgId: string
