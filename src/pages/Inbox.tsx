@@ -59,6 +59,7 @@ function statusColor(status: string): string {
 
 export default function Inbox() {
   const [filters, setFilters] = useState<InboxFilters>(DEFAULT_INBOX_FILTERS)
+  const [activeTab, setActiveTab] = useState<'chats' | 'groups'>('chats')
   const {
     conversations,
     isLoading: loading,
@@ -172,8 +173,15 @@ export default function Inbox() {
     return map
   }, [customers])
 
-  const customerName = (c: Conversation) =>
-    customerById.get(c.customerId)?.name ?? c.customerId
+  const customerName = (c: Conversation) => {
+    const cust = customerById.get(c.customerId)
+    if (!cust) return c.customerId
+    // Groups whose name was never set get the JID stored as name (all digits, 10+ chars)
+    if (cust.isGroup && /^\d{10,}$/.test(cust.name)) {
+      return `Group · ${cust.name.slice(-6)}`
+    }
+    return cust.name
+  }
 
   const customerAssignee = (c: Conversation) =>
     customerById.get(c.customerId)?.assignedTo?.trim() || null
@@ -223,9 +231,26 @@ export default function Inbox() {
     )
   })
 
+  const tabFiltered = useMemo(
+    () => filtered.filter((c) => {
+      const isGroup = customerById.get(c.customerId)?.isGroup ?? false
+      return activeTab === 'groups' ? isGroup : !isGroup
+    }),
+    [filtered, activeTab, customerById],
+  )
+
+  const chatsUnread = useMemo(
+    () => filtered.reduce((sum, c) => (!customerById.get(c.customerId)?.isGroup ? sum + c.unreadCount : sum), 0),
+    [filtered, customerById],
+  )
+  const groupsUnread = useMemo(
+    () => filtered.reduce((sum, c) => (customerById.get(c.customerId)?.isGroup ? sum + c.unreadCount : sum), 0),
+    [filtered, customerById],
+  )
+
   // Virtual list — only renders ~15 visible rows regardless of total loaded
   const virtualizer = useVirtualizer({
-    count: filtered.length,
+    count: tabFiltered.length,
     getScrollElement: () => listRef.current,
     estimateSize: () => 88,
     overscan: 8,
@@ -247,13 +272,13 @@ export default function Inbox() {
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, filtered.length, loading])
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, tabFiltered.length, loading])
 
   const clearFilterKey = (key: keyof InboxFilters) => {
     setFilters((prev) => ({ ...prev, [key]: DEFAULT_INBOX_FILTERS[key] }))
   }
 
-  const selectedVisible = !selected || filtered.some((c) => c.id === selected)
+  const selectedVisible = !selected || tabFiltered.some((c) => c.id === selected)
 
   // Drop selection when the open chat no longer matches the active filters
   useEffect(() => {
@@ -608,22 +633,52 @@ export default function Inbox() {
             </div>
           )}
         </div>
+
+        {/* Chats / Groups tabs */}
+        <div className="flex border-b border-gray-200 flex-shrink-0">
+          {(['chats', 'groups'] as const).map((tab) => {
+            const unread = tab === 'chats' ? chatsUnread : groupsUnread
+            const active = activeTab === tab
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => { setActiveTab(tab); setSelected(null) }}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-medium transition-colors border-b-2 ${
+                  active
+                    ? 'border-green-500 text-green-700'
+                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                }`}
+              >
+                {tab === 'chats' ? 'Chats' : 'Groups'}
+                {unread > 0 && (
+                  <span className={`text-[10px] min-w-[16px] h-4 px-1 rounded-full inline-flex items-center justify-center ${
+                    active ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-600'
+                  }`}>
+                    {unread > 99 ? '99+' : unread}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+
         <div
           ref={listRef}
           className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y"
           data-testid="inbox-conversation-list"
         >
           {loading && <p className="text-sm text-gray-400 p-4">Loading…</p>}
-          {!loading && filtered.length === 0 && (
+          {!loading && tabFiltered.length === 0 && (
             <p className="text-sm text-gray-400 p-4">
-              {search || activeFilterCount > 0 ? 'No matches.' : 'No conversations yet.'}
+              {search || activeFilterCount > 0 ? 'No matches.' : activeTab === 'groups' ? 'No group chats yet.' : 'No conversations yet.'}
             </p>
           )}
-          {!loading && filtered.length > 0 && (
+          {!loading && tabFiltered.length > 0 && (
             <>
               <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
                 {virtualizer.getVirtualItems().map((virtualItem) => {
-                  const c = filtered[virtualItem.index]
+                  const c = tabFiltered[virtualItem.index]
                   const assignee = customerAssignee(c)
                   const status = customerStatus(c)
                   const cust = customerById.get(c.customerId)

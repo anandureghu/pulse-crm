@@ -57,10 +57,13 @@ export async function sendMessageFn(body: {
   if (!conv) throw new Error('Conversation not found')
 
   const { data: customer } = await supabase
-    .from('customers').select('phone').eq('id', conv.customer_id).single()
+    .from('customers').select('phone, is_group').eq('id', conv.customer_id).single()
   if (!customer) throw new Error('Customer not found')
 
-  const to = `${normalizePhoneForStorage(customer.phone)}@s.whatsapp.net`
+  // Groups use @g.us JID; individuals use normalised phone + @s.whatsapp.net
+  const to = customer.is_group
+    ? `${customer.phone}@g.us`
+    : `${normalizePhoneForStorage(customer.phone)}@s.whatsapp.net`
 
   let evoMsgId: string
   if (body.mediaUrl && body.mediaType) {
