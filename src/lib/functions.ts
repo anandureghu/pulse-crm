@@ -12,12 +12,15 @@ async function loadEvoCfgFromActiveInstance(): Promise<EvoCfg> {
     throw new Error('No active instance selected.')
   }
   const global = await fetchPlatformEvolutionSettings()
-  const evo = (inst.settings?.evolution ?? {}) as { activeInstance?: string }
+  const evo = (inst.settings?.evolution ?? {}) as { activeInstance?: string; apiUrl?: string; apiKey?: string }
+  // Fall back to per-instance credentials for backwards-compatibility
+  const apiUrl = global.apiUrl || evo.apiUrl || ''
+  const apiKey = global.apiKey || evo.apiKey || ''
   const instanceName = inst.evolutionInstanceName || evo.activeInstance || ''
-  if (!global.apiUrl || !global.apiKey || !instanceName) {
+  if (!apiUrl || !apiKey || !instanceName) {
     throw new Error('Evolution API not configured. Ask a platform admin to set API URL and Key in Admin, then link a WhatsApp instance in Settings.')
   }
-  return { apiUrl: global.apiUrl, apiKey: global.apiKey, activeInstance: instanceName }
+  return { apiUrl, apiKey, activeInstance: instanceName }
 }
 
 async function evoPost(path: string, body: unknown, cfg?: EvoCfg) {

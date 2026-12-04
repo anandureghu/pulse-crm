@@ -107,13 +107,17 @@ export default function Settings() {
   })
   const [shopifySaved, setShopifySaved] = useState(false)
   const [shopifySaving, setShopifySaving] = useState(false)
-  const settings = useMemo<EvoRuntimeSettings>(() => ({
-    apiUrl: platformEvo?.apiUrl ?? '',
-    apiKey: platformEvo?.apiKey ?? '',
-    webhookUrl: platformEvo?.webhookUrl ?? '',
-    activeInstance: instanceEvo.activeInstance,
-    displayNames: instanceEvo.displayNames,
-  }), [platformEvo, instanceEvo])
+  const settings = useMemo<EvoRuntimeSettings>(() => {
+    const instEvoRaw = (crmInstance?.settings?.evolution ?? {}) as { apiUrl?: string; apiKey?: string; webhookUrl?: string }
+    return {
+      // Fall back to per-instance credentials for backwards-compatibility
+      apiUrl: platformEvo?.apiUrl || instEvoRaw.apiUrl || '',
+      apiKey: platformEvo?.apiKey || instEvoRaw.apiKey || '',
+      webhookUrl: platformEvo?.webhookUrl || instEvoRaw.webhookUrl || '',
+      activeInstance: instanceEvo.activeInstance,
+      displayNames: instanceEvo.displayNames,
+    }
+  }, [platformEvo, instanceEvo, crmInstance])
 
   const orgLinkedEvoNames = useMemo(
     () => orgCrmInstances
@@ -593,7 +597,7 @@ export default function Settings() {
           <Link to="/admin" className="text-green-600 hover:text-green-700 underline">Admin → Platform integration</Link>.
         </p>
 
-        {(!platformEvo?.apiUrl || !platformEvo?.apiKey) && (
+        {(!settings.apiUrl || !settings.apiKey) && (
           <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
             Evolution API URL and key are not configured yet. A platform admin must set them under{' '}
             <Link to="/admin" className="font-medium underline">Admin → Platform integration</Link>{' '}
