@@ -26,10 +26,10 @@ export function MessageBubble({
   const tick =
     msg.status === 'read' ? (
       <span className="text-blue-300 font-bold">✓✓</span>
-    ) : msg.status === 'delivered' ? (
+    ) : msg.status === 'delivered' || msg.status === 'sent' ? (
       <span className="opacity-60">✓✓</span>
     ) : (
-      <span className="opacity-60">✓</span>
+      <span className="opacity-40">✓</span>
     )
 
   return (
