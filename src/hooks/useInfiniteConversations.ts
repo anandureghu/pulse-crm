@@ -1,9 +1,22 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchConversationsPage, subscribeToConversationEvents } from '../lib/db'
 import { useTenantStore } from '../store/tenantStore'
+import { supabase } from '../lib/supabase'
 import type { Conversation } from '../types'
 import type { InboxFilters } from '../lib/inboxFilters'
+
+type ConvQueryData = { pages: Conversation[][]; pageParams: unknown[] }
+
+function clearUnread(old: ConvQueryData | undefined, test: (c: Conversation) => boolean): ConvQueryData | undefined {
+  if (!old) return old
+  return {
+    ...old,
+    pages: old.pages.map((page) =>
+      page.map((cv) => (test(cv) && cv.unreadCount > 0 ? { ...cv, unreadCount: 0 } : cv))
+    ),
+  }
+}
 
 const PAGE_SIZE = 50
 
@@ -73,6 +86,28 @@ export function useInfiniteConversations(filters: InboxFilters) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [organizationId, queryClient])
 
+  const markConversationRead = useCallback((id: string) => {
+    // Optimistic: clear badge in every cached variant of the conversations query
+    queryClient.setQueriesData<ConvQueryData>(
+      { queryKey: ['conversations-infinite'], exact: false },
+      (old) => clearUnread(old, (c) => c.id === id),
+    )
+    supabase.from('conversations').update({ unread_count: 0 }).eq('id', id).then(() => {})
+  }, [queryClient])
+
+  const markAllRead = useCallback(async () => {
+    if (!organizationId) return
+    queryClient.setQueriesData<ConvQueryData>(
+      { queryKey: ['conversations-infinite'], exact: false },
+      (old) => clearUnread(old, () => true),
+    )
+    await supabase
+      .from('conversations')
+      .update({ unread_count: 0 })
+      .eq('organization_id', organizationId)
+      .gt('unread_count', 0)
+  }, [queryClient, organizationId])
+
   // Flatten all pages into a single list
   const conversations: Conversation[] = result.data?.pages.flat() ?? []
 
@@ -82,5 +117,7 @@ export function useInfiniteConversations(filters: InboxFilters) {
     isFetchingNextPage: result.isFetchingNextPage,
     hasNextPage: result.hasNextPage,
     fetchNextPage: result.fetchNextPage,
+    markConversationRead,
+    markAllRead,
   }
 }

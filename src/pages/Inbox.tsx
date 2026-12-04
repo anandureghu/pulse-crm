@@ -67,6 +67,8 @@ export default function Inbox() {
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
+    markConversationRead,
+    markAllRead,
   } = useInfiniteConversations(filters)
   const { customers } = useCustomers()
   const { enquiries } = useEnquiries()
@@ -147,10 +149,8 @@ export default function Inbox() {
   useEffect(() => {
     if (!selected) return
     const c = conversations.find((cv) => cv.id === selected)
-    if (c && c.unreadCount > 0) {
-      supabase.from('conversations').update({ unread_count: 0 }).eq('id', selected).then(() => {})
-    }
-  }, [selected, conversations])
+    if (c && c.unreadCount > 0) markConversationRead(selected)
+  }, [selected, conversations, markConversationRead])
 
   useEffect(() => {
     if (!actionsOpen) return
@@ -183,6 +183,10 @@ export default function Inbox() {
     // Groups whose name was never set get the JID stored as name (all digits, 10+ chars)
     if (cust.isGroup && /^\d{10,}$/.test(cust.name)) {
       return `Group · ${cust.name.slice(-6)}`
+    }
+    // Individual contacts whose name is just their phone number — format it nicely
+    if (!cust.isGroup && /^\d{10,}$/.test(cust.name)) {
+      return formatPhoneDisplay(cust.name) || cust.name
     }
     return cust.name
   }
@@ -661,8 +665,8 @@ export default function Inbox() {
           )}
         </div>
 
-        {/* Chats / Groups tabs */}
-        <div className="flex border-b border-gray-200 flex-shrink-0">
+        {/* Chats / Groups tabs + Mark all read */}
+        <div className="flex items-stretch border-b border-gray-200 flex-shrink-0">
           {(['chats', 'groups'] as const).map((tab) => {
             const unread = tab === 'chats' ? chatsUnread : groupsUnread
             const active = activeTab === tab
@@ -688,6 +692,16 @@ export default function Inbox() {
               </button>
             )
           })}
+          {(chatsUnread + groupsUnread) > 0 && (
+            <button
+              type="button"
+              onClick={() => markAllRead()}
+              title="Mark all as read"
+              className="flex-shrink-0 px-3 py-2 text-xs text-gray-400 hover:text-green-600 border-b-2 border-transparent transition-colors"
+            >
+              Mark all read
+            </button>
+          )}
         </div>
 
         <div
