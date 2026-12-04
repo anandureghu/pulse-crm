@@ -37,7 +37,9 @@ if [ ! -f nginx/conf.d/evolution.conf ]; then
   echo "ERROR: nginx/conf.d/evolution.conf is missing. Re-copy the vps/nginx folder from the repo."
   exit 1
 fi
-sed -i "s/YOUR_DOMAIN/$DOMAIN/g" nginx/conf.d/evolution.conf
+# -i.bak works on both GNU sed (Linux) and BSD sed (macOS)
+sed -i.bak "s|YOUR_DOMAIN|$DOMAIN|g" nginx/conf.d/evolution.conf
+rm -f nginx/conf.d/evolution.conf.bak
 # ── 2. Start Nginx on HTTP only (no cert yet) ─────────────────────────────────
 # Temporarily hide HTTPS config (certs don't exist yet) and serve ACME only.
 echo ">>> Preparing HTTP-only bootstrap config..."

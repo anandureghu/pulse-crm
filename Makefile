@@ -45,6 +45,14 @@ evolution-logs: ## Tail Evolution API logs
 evolution-ps: ## Show local Evolution container status
 	docker compose -f $(LOCAL_COMPOSE) ps
 
+TUNNEL_COMPOSE := $(VPS_DIR)/docker-compose.tunnel.yml
+
+evolution-tunnel-up: ## Local Evolution + Cloudflare Tunnel (no inbound 80/443)
+	docker compose -f $(LOCAL_COMPOSE) -f $(TUNNEL_COMPOSE) up -d
+
+evolution-tunnel-down: ## Stop Evolution + Cloudflare Tunnel
+	docker compose -f $(LOCAL_COMPOSE) -f $(TUNNEL_COMPOSE) down
+
 # ── Supabase (local) ─────────────────────────────────────────────────────────
 
 supabase-start: ## Start local Supabase (API, DB, Studio)

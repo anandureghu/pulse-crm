@@ -1,0 +1,22 @@
+# Overlay for home hosting when inbound 80/443 is blocked (Let's Encrypt timeout).
+# TLS terminates at Cloudflare. Do not run init-ssl.sh with this stack.
+#
+# From vps/:
+#   docker compose -f docker-compose.local.yml -f docker-compose.tunnel.yml up -d
+#
+# Cloudflare public hostname must target:
+#   http://evolution:8080
+
+services:
+  evolution:
+    environment:
+      SERVER_URL: https://${DOMAIN}
+      WEBHOOK_GLOBAL_URL: ${WEBHOOK_URL}
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: crm_cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - evolution
