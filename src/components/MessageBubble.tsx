@@ -1,8 +1,41 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { Message } from '../types'
 import { fetchMediaBase64 } from '../lib/functions'
 
 import { formatMessageTime } from '../lib/datetime'
+
+// ── WhatsApp markdown renderer ────────────────────────────────────────────────
+
+function parseInline(line: string, lineIdx: number): ReactNode[] {
+  const nodes: ReactNode[] = []
+  const pattern = /(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~|`[^`\n]+`)/g
+  let last = 0
+  let m: RegExpExecArray | null
+  while ((m = pattern.exec(line)) !== null) {
+    if (m.index > last) nodes.push(line.slice(last, m.index))
+    const raw = m[0]
+    const inner = raw.slice(1, -1)
+    const key = `${lineIdx}-${m.index}`
+    if (raw[0] === '*') nodes.push(<strong key={key}>{inner}</strong>)
+    else if (raw[0] === '_') nodes.push(<em key={key}>{inner}</em>)
+    else if (raw[0] === '~') nodes.push(<del key={key}>{inner}</del>)
+    else nodes.push(<code key={key} className="bg-black/10 px-0.5 rounded text-xs font-mono">{inner}</code>)
+    last = m.index + raw.length
+  }
+  if (last < line.length) nodes.push(line.slice(last))
+  return nodes
+}
+
+function WhatsAppText({ text, className }: { text: string; className?: string }) {
+  const lines = text.split('\n')
+  const nodes: ReactNode[] = []
+  lines.forEach((line, i) => {
+    nodes.push(...parseInline(line, i))
+    if (i < lines.length - 1) nodes.push(<br key={`br${i}`} />)
+  })
+  return <span className={className}>{nodes}</span>
+}
 
 function realCaption(text: string | undefined): string | null {
   if (!text) return null
@@ -107,7 +140,8 @@ function MediaContent({
     return <DocumentMessage msg={msg} isAgent={isAgent} caption={caption} customerPhone={customerPhone} />
   }
 
-  return <span>{caption || (msg.media ? '📎 Attachment' : null)}</span>
+  if (caption) return <WhatsAppText text={caption} className="whitespace-pre-wrap break-words" />
+  return msg.media ? <span>📎 Attachment</span> : null
 }
 
 // ── Shared hook for fetching media via Evolution API on CDN failure ────────────
@@ -281,7 +315,7 @@ function ImageMessage({
           />
         </button>
       )}
-      {caption && <p className={`text-xs ${captionCls}`}>{caption}</p>}
+      {caption && <WhatsAppText text={caption} className={`text-xs whitespace-pre-wrap break-words ${captionCls}`} />}
       {lightboxOpen && <Lightbox src={src} onClose={() => setLightboxOpen(false)} />}
     </div>
   )
@@ -446,7 +480,7 @@ function VideoMessage({
           preload="metadata"
         />
       )}
-      {caption && <p className={`text-xs mt-1 ${captionCls}`}>{caption}</p>}
+      {caption && <WhatsAppText text={caption} className={`text-xs mt-1 whitespace-pre-wrap break-words ${captionCls}`} />}
     </div>
   )
 }
