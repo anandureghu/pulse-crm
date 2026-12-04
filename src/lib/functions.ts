@@ -17,8 +17,11 @@ async function loadEvoCfgFromActiveInstance(): Promise<EvoCfg> {
   const apiUrl = global.apiUrl || evo.apiUrl || ''
   const apiKey = global.apiKey || evo.apiKey || ''
   const instanceName = inst.evolutionInstanceName || evo.activeInstance || ''
-  if (!apiUrl || !apiKey || !instanceName) {
-    throw new Error('Evolution API not configured. Ask a platform admin to set API URL and Key in Admin, then link a WhatsApp instance in Settings.')
+  if (!apiUrl || !apiKey) {
+    throw new Error('Evolution API URL/Key not set. Ask a platform admin to configure them in Admin → Platform integration.')
+  }
+  if (!instanceName) {
+    throw new Error('No WhatsApp instance linked to this workspace. Go to Settings → WhatsApp and click Link on an instance.')
   }
   return { apiUrl, apiKey, activeInstance: instanceName }
 }
