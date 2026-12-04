@@ -297,6 +297,17 @@ export default function Settings() {
     const updated = { ...instanceEvo, activeInstance: evoName }
     setInstanceEvo(updated)
     try {
+      // Unique constraint on evolution_instance_name — free it from any other CRM row first
+      const others = orgCrmInstances.filter(
+        (c) => c.evolutionInstanceName === evoName && c.id !== activeInstanceId,
+      )
+      for (const other of others) {
+        const { error: clearErr } = await supabase
+          .from('instances')
+          .update({ evolution_instance_name: null })
+          .eq('id', other.id)
+        if (clearErr) throw clearErr
+      }
       await persistInstanceSettings({
         evolution: updated,
         evolutionInstanceName: evoName,
@@ -616,7 +627,12 @@ export default function Settings() {
 
           <div className="space-y-3">
             {instances.map((inst) => {
-              const isActive = settings.activeInstance === inst.instanceName
+              // "Connected" = WhatsApp session open. "Linked" = this CRM workspace owns the Evolution name.
+              const linkedCrm = orgCrmInstances.find(
+                (c) => c.evolutionInstanceName === inst.instanceName,
+              )
+              const isLinkedHere = linkedCrm?.id === activeInstanceId
+              const isLinkedElsewhere = Boolean(linkedCrm && linkedCrm.id !== activeInstanceId)
               const status = (inst.connectionStatus ?? 'unknown').toLowerCase()
               const isConnected = status === 'open' || status === 'connected'
               const busy = instanceAction?.name === inst.instanceName
@@ -625,7 +641,7 @@ export default function Settings() {
                 <div
                   key={inst.instanceName}
                   className={`rounded-xl border-2 p-4 transition-colors ${
-                    isActive ? 'border-green-400 bg-green-50' : 'border-gray-200 bg-gray-50'
+                    isLinkedHere ? 'border-green-400 bg-green-50' : 'border-gray-200 bg-gray-50'
                   }`}
                 >
                   {/* Top row: avatar + info + action buttons */}
@@ -663,8 +679,13 @@ export default function Settings() {
                             {inst.displayName}
                           </button>
                         )}
-                        {isActive && (
-                          <span className="text-xs bg-green-600 text-white px-1.5 py-0.5 rounded-full">Active</span>
+                        {isLinkedHere && (
+                          <span className="text-xs bg-green-600 text-white px-1.5 py-0.5 rounded-full">This workspace</span>
+                        )}
+                        {isLinkedElsewhere && (
+                          <span className="text-xs bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded-full">
+                            Linked to “{linkedCrm!.name}”
+                          </span>
                         )}
                         {/* Webhook badge */}
                         <span className={`text-xs px-1.5 py-0.5 rounded-full ${
@@ -685,12 +706,22 @@ export default function Settings() {
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-shrink-0 flex-wrap justify-end">
-                      {!isActive && (
+                      {!isLinkedHere && !isLinkedElsewhere && (
                         <button
                           onClick={() => switchInstance(inst.instanceName)}
                           className="text-xs border border-green-500 text-green-600 px-2.5 py-1 rounded-lg hover:bg-green-50"
+                          title="Attach this WhatsApp number to the CRM instance selected in the header"
                         >
-                          Link
+                          Attach to workspace
+                        </button>
+                      )}
+                      {!isLinkedHere && isLinkedElsewhere && (
+                        <button
+                          onClick={() => switchInstance(inst.instanceName)}
+                          className="text-xs border border-amber-400 text-amber-700 px-2.5 py-1 rounded-lg hover:bg-amber-50"
+                          title={`Moves the link from “${linkedCrm!.name}” to “${crmInstance?.name ?? 'this workspace'}”`}
+                        >
+                          Move to this workspace
                         </button>
                       )}
                       {!isConnected && (
@@ -723,7 +754,7 @@ export default function Settings() {
 
                   {/* Webhook row */}
                   <div className={`mt-3 pt-3 border-t flex items-center gap-2 ${
-                    isActive ? 'border-green-200' : 'border-gray-200'
+                    isLinkedHere ? 'border-green-200' : 'border-gray-200'
                   }`}>
                     <span className="text-xs text-gray-500 flex-1">
                       {inst.webhookConfigured
