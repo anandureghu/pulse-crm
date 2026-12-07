@@ -114,7 +114,11 @@ export async function uploadMediaFile(file: File): Promise<string | null> {
     const path = `agent-uploads/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
     const { error } = await supabase.storage
       .from('whatsapp-media')
-      .upload(path, file, { contentType: file.type, upsert: false })
+      .upload(path, file, {
+        contentType: file.type,
+        upsert: false,
+        cacheControl: '86400',
+      })
     if (error) { console.error('Upload error:', error); return null }
     const { data: { publicUrl } } = supabase.storage.from('whatsapp-media').getPublicUrl(path)
     return publicUrl

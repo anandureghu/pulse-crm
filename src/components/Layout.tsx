@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 import { useTenantStore } from '../store/tenantStore'
-import { useConversations } from '../hooks/useConversations'
+import { useUnreadBadge } from '../hooks/useConversations'
 import { supabase } from '../lib/supabase'
 import TenantSwitcher from './TenantSwitcher'
 
@@ -43,11 +43,7 @@ export default function Layout() {
   const activeInstanceId = useTenantStore((s) => s.activeInstanceId)
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const { conversations } = useConversations()
-  const unreadTotal = useMemo(
-    () => conversations.reduce((sum, c) => sum + (c.unreadCount > 0 ? c.unreadCount : 0), 0),
-    [conversations],
-  )
+  const unreadTotal = useUnreadBadge()
 
   const visibleNav = navItems.filter((item) => {
     if ('platformAdminOnly' in item && item.platformAdminOnly) return isPlatformAdmin

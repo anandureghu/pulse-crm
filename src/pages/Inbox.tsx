@@ -104,7 +104,7 @@ export default function Inbox() {
   const { blacklistedPhones, addEntry: addBlacklistEntry } = useBlacklist()
   const [blacklisting, setBlacklisting] = useState(false)
 
-  const messages = useMessages(selected)
+  const { messages, hasMore: hasOlderMessages, loadingOlder, loadOlder } = useMessages(selected)
   const conv = conversations.find((c) => c.id === selected)
   const selectedCustomer = conv
     ? customers.find((c) => c.id === conv.customerId)
@@ -965,6 +965,18 @@ export default function Inbox() {
             )}
 
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 space-y-2">
+              {hasOlderMessages && (
+                <div className="flex justify-center pb-2">
+                  <button
+                    type="button"
+                    onClick={() => void loadOlder()}
+                    disabled={loadingOlder}
+                    className="text-xs text-gray-500 border border-gray-200 rounded-full px-3 py-1 hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    {loadingOlder ? 'Loading…' : 'Load older messages'}
+                  </button>
+                </div>
+              )}
               {allMessages.map((msg) => (
                 <MessageBubble
                   key={msg.id}

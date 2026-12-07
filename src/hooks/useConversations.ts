@@ -1,5 +1,10 @@
-import { useEffect, useState } from 'react'
-import { subscribeToConversations, subscribeToMessages } from '../lib/db'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  loadOlderMessages,
+  subscribeToConversations,
+  subscribeToMessages,
+  subscribeToUnreadTotal,
+} from '../lib/db'
 import { useTenantStore } from '../store/tenantStore'
 import type { Conversation, Message } from '../types'
 
@@ -25,18 +30,60 @@ export function useConversations() {
   return { conversations, loading }
 }
 
+/** Nav badge only — does not load conversation/message bodies. */
+export function useUnreadBadge() {
+  const organizationId = useTenantStore((s) => s.activeOrganizationId)
+  const [total, setTotal] = useState(0)
+
+  useEffect(() => {
+    if (!organizationId) {
+      setTotal(0)
+      return
+    }
+    return subscribeToUnreadTotal(organizationId, setTotal)
+  }, [organizationId])
+
+  return total
+}
+
 export function useMessages(conversationId: string | null) {
   const [messages, setMessages] = useState<Message[]>([])
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingOlder, setLoadingOlder] = useState(false)
 
   useEffect(() => {
     if (!conversationId) {
       setMessages([])
+      setHasMore(false)
       return
     }
     setMessages([])
-    const unsub = subscribeToMessages(conversationId, setMessages)
+    setHasMore(false)
+    const unsub = subscribeToMessages(
+      conversationId,
+      setMessages,
+      (meta) => setHasMore(meta.hasMore),
+    )
     return unsub
   }, [conversationId])
 
-  return messages
+  const loadOlder = useCallback(async () => {
+    if (!conversationId || !hasMore || loadingOlder || messages.length === 0) return
+    setLoadingOlder(true)
+    try {
+      const oldest = messages[0]?.timestamp
+      if (!oldest) return
+      const page = await loadOlderMessages(conversationId, oldest)
+      setMessages((prev) => {
+        const ids = new Set(prev.map((m) => m.id))
+        const older = page.messages.filter((m) => !ids.has(m.id))
+        return [...older, ...prev]
+      })
+      setHasMore(page.hasMore)
+    } finally {
+      setLoadingOlder(false)
+    }
+  }, [conversationId, hasMore, loadingOlder, messages])
+
+  return { messages, hasMore, loadingOlder, loadOlder }
 }

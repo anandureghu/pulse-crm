@@ -15,7 +15,7 @@ import { MessageBubble } from '../components/MessageBubble'
 import { FollowupFormModal } from '../components/FollowupFormModal'
 import { formatPhoneDisplay, telHref } from '../lib/phone'
 import { useTenantStore } from '../store/tenantStore'
-import type { Customer, Enquiry, Followup } from '../types'
+import type { Customer, Enquiry, Followup, Message } from '../types'
 
 type Tab = 'profile' | 'timeline' | 'whatsapp' | 'notes' | 'enquiries' | 'followups' | 'files' | 'calls' | 'payments'
 
@@ -55,7 +55,7 @@ export default function CustomerDetail() {
 
   const { notes, add: addNote, remove: removeNote } = useNotes(selectedEnquiry?.id ?? null)
   const { activities, log: logActivity } = useActivities(selectedEnquiry?.id ?? null)
-  const messages = useMessages(convId)
+  const { messages, hasMore: hasOlderMessages, loadingOlder, loadOlder } = useMessages(convId)
   const enquiryIds = enquiries.map((e) => e.id)
   const {
     pending: pendingFollowups,
@@ -233,7 +233,15 @@ export default function CustomerDetail() {
         <ProfileTab customer={customer} latestEnquiry={latestEnquiry} users={users} onAssign={handleAssign} />
       )}
       {tab === 'timeline' && <TimelineTab activities={activities} />}
-      {tab === 'whatsapp' && <WhatsAppTab messages={messages} customerPhone={customer.phone} />}
+      {tab === 'whatsapp' && (
+        <WhatsAppTab
+          messages={messages}
+          hasMore={hasOlderMessages}
+          loadingOlder={loadingOlder}
+          onLoadOlder={() => void loadOlder()}
+          customerPhone={customer.phone}
+        />
+      )}
       {tab === 'notes' && (
         <NotesTab
           notes={notes}
@@ -467,9 +475,15 @@ function TimelineTab({ activities }: { activities: ReturnType<typeof useActiviti
 
 function WhatsAppTab({
   messages,
+  hasMore,
+  loadingOlder,
+  onLoadOlder,
   customerPhone,
 }: {
-  messages: ReturnType<typeof useMessages>
+  messages: Message[]
+  hasMore: boolean
+  loadingOlder: boolean
+  onLoadOlder: () => void
   customerPhone: string
 }) {
   if (messages.length === 0) {
@@ -477,6 +491,18 @@ function WhatsAppTab({
   }
   return (
     <div className="max-w-lg w-full space-y-2 bg-gray-50 rounded-xl p-4">
+      {hasMore && (
+        <div className="flex justify-center pb-1">
+          <button
+            type="button"
+            onClick={onLoadOlder}
+            disabled={loadingOlder}
+            className="text-xs text-gray-500 border border-gray-200 rounded-full px-3 py-1 hover:bg-white disabled:opacity-50"
+          >
+            {loadingOlder ? 'Loading…' : 'Load older messages'}
+          </button>
+        </div>
+      )}
       {messages.map((msg) => (
         <MessageBubble key={msg.id} msg={msg} customerPhone={customerPhone} />
       ))}

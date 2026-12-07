@@ -30,10 +30,13 @@ function toRow(obj: Record<string, unknown>): Record<string, unknown> {
 
 // ── Customers ────────────────────────────────────────────────────────────────
 
+const CUSTOMER_COLS =
+  'id, organization_id, name, phone, email, tags, is_group, assigned_to, ai_autoreply, profile_pic_url, shopify_customer_id, created_at, updated_at'
+
 export async function getCustomerByPhone(scope: TenantScope, phone: string): Promise<Customer | null> {
   const { data } = await supabase
     .from('customers')
-    .select('*')
+    .select(CUSTOMER_COLS)
     .eq('organization_id', scope.organizationId)
     .eq('phone', phone)
     .limit(1)
@@ -89,14 +92,16 @@ export function subscribeToCustomers(
     const [{ data: rows }, { data: enquiries }] = await Promise.all([
       supabase
         .from('customers')
-        .select('*')
+        .select(CUSTOMER_COLS)
         .eq('organization_id', scope.organizationId)
-        .order('created_at', { ascending: false }),
+        .order('created_at', { ascending: false })
+        .limit(300),
       supabase
         .from('enquiries')
         .select('customer_id, assigned_to, created_at')
         .eq('organization_id', scope.organizationId)
-        .order('created_at', { ascending: false }),
+        .order('created_at', { ascending: false })
+        .limit(500),
     ])
 
     // Latest enquiry assignee per customer (assignments often lived only on enquiries)
@@ -131,7 +136,7 @@ export function subscribeToCustomers(
 }
 
 export async function getCustomer(id: string): Promise<Customer | null> {
-  const { data } = await supabase.from('customers').select('*').eq('id', id).maybeSingle()
+  const { data } = await supabase.from('customers').select(CUSTOMER_COLS).eq('id', id).maybeSingle()
   return data ? fromRow<Customer>(data) : null
 }
 
@@ -186,16 +191,26 @@ export function subscribeToEnquiries(
   const fetch = () =>
     supabase
       .from('enquiries')
-      .select('*')
+      .select('id, organization_id, customer_id, status, stage, assigned_to, value, created_at')
       .eq('organization_id', scope.organizationId)
       .order('created_at', { ascending: false })
+      .limit(200)
       .then(({ data }) => onData((data ?? []).map(fromRow<Enquiry>)))
 
   fetch()
 
   const channel = supabase
     .channel(`enquiries:${scope.organizationId}:${crypto.randomUUID()}`)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'enquiries' }, fetch)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'enquiries',
+        filter: `organization_id=eq.${scope.organizationId}`,
+      },
+      fetch,
+    )
     .subscribe()
 
   return () => { supabase.removeChannel(channel) }
@@ -258,6 +273,12 @@ export async function updateConversation(id: string, data: Partial<Conversation>
   return supabase.from('conversations').update(toRow(data as Record<string, unknown>)).eq('id', id)
 }
 
+/** Slim columns — avoid select('*') on Free-plan egress. */
+const CONVERSATION_COLS = 'id, organization_id, customer_id, last_message, unread_count, updated_at'
+
+/** Cap for dashboard/analytics full-list subscribers (Inbox uses infinite pages). */
+const CONVERSATIONS_LIST_CAP = 80
+
 export function subscribeToConversations(
   scope: TenantScope,
   onData: (convs: Conversation[]) => void
@@ -265,39 +286,12 @@ export function subscribeToConversations(
   const fetch = async () => {
     const { data: rows } = await supabase
       .from('conversations')
-      .select('*')
+      .select(CONVERSATION_COLS)
       .eq('organization_id', scope.organizationId)
       .order('updated_at', { ascending: false })
+      .limit(CONVERSATIONS_LIST_CAP)
 
-    const convRows = rows ?? []
-    if (convRows.length === 0) {
-      onData([])
-      return
-    }
-
-    const ids = convRows.map((r) => r.id as string)
-    const { data: msgRows } = await supabase
-      .from('messages')
-      .select('conversation_id, timestamp')
-      .in('conversation_id', ids)
-      .order('timestamp', { ascending: false })
-
-    const lastMsgAt = new Map<string, string>()
-    for (const m of msgRows ?? []) {
-      const cid = m.conversation_id as string
-      const ts = m.timestamp as string
-      if (!lastMsgAt.has(cid) && ts) lastMsgAt.set(cid, ts)
-    }
-
-    const convs = convRows.map((row) => {
-      const conv = fromRow<Conversation>(row as Record<string, unknown>)
-      const latest = lastMsgAt.get(conv.id)
-      if (latest) conv.updatedAt = latest
-      return conv
-    })
-
-    convs.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-    onData(convs)
+    onData((rows ?? []).map((row) => fromRow<Conversation>(row as Record<string, unknown>)))
   }
 
   fetch()
@@ -305,10 +299,61 @@ export function subscribeToConversations(
   // Unique channel name — Layout + Inbox both subscribe; reusing 'conversations' breaks after subscribe()
   const channel = supabase
     .channel(`conversations:${scope.organizationId}:${crypto.randomUUID()}`)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, fetch)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'conversations',
+        filter: `organization_id=eq.${scope.organizationId}`,
+      },
+      fetch,
+    )
     .subscribe()
 
   return () => { supabase.removeChannel(channel) }
+}
+
+/** Lightweight unread total for nav badge — no full conversation/message payloads. */
+export async function fetchUnreadTotal(organizationId: string): Promise<number> {
+  const { data } = await supabase
+    .from('conversations')
+    .select('unread_count')
+    .eq('organization_id', organizationId)
+    .gt('unread_count', 0)
+    .limit(200)
+
+  return (data ?? []).reduce((sum, r) => sum + (Number(r.unread_count) || 0), 0)
+}
+
+export function subscribeToUnreadTotal(
+  organizationId: string,
+  onTotal: (total: number) => void,
+): Unsubscribe {
+  let cancelled = false
+  const refresh = () => {
+    fetchUnreadTotal(organizationId).then((n) => {
+      if (!cancelled) onTotal(n)
+    })
+  }
+  refresh()
+  const channel = supabase
+    .channel(`unread-total:${organizationId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'conversations',
+        filter: `organization_id=eq.${organizationId}`,
+      },
+      refresh,
+    )
+    .subscribe()
+  return () => {
+    cancelled = true
+    supabase.removeChannel(channel)
+  }
 }
 
 export interface ConversationPageParams {
@@ -324,7 +369,7 @@ export async function fetchConversationsPage(params: ConversationPageParams): Pr
 
   let query = supabase
     .from('conversations')
-    .select('*')
+    .select(CONVERSATION_COLS)
     .eq('organization_id', organizationId)
     .order('updated_at', { ascending: false })
     .order('id', { ascending: false })
@@ -388,30 +433,125 @@ export function subscribeToConversationEvents(
 
 // ── Messages ──────────────────────────────────────────────────────────────────
 
+const MESSAGE_COLS =
+  'id, organization_id, conversation_id, sender, sender_name, type, text, media, status, timestamp, starred'
+
+/** Initial / page size for Free-plan egress — never load full thread at once. */
+export const MESSAGE_PAGE_SIZE = 40
+
+export async function fetchMessagesPage(
+  conversationId: string,
+  opts?: { before?: string; limit?: number },
+): Promise<{ messages: Message[]; hasMore: boolean }> {
+  const limit = opts?.limit ?? MESSAGE_PAGE_SIZE
+  let query = supabase
+    .from('messages')
+    .select(MESSAGE_COLS)
+    .eq('conversation_id', conversationId)
+    .order('timestamp', { ascending: false })
+    .limit(limit + 1)
+
+  if (opts?.before) {
+    query = query.lt('timestamp', opts.before)
+  }
+
+  const { data, error } = await query
+  if (error) throw error
+  const rows = data ?? []
+  const hasMore = rows.length > limit
+  const page = hasMore ? rows.slice(0, limit) : rows
+  // Return chronological (oldest → newest) for chat UI
+  const messages = page
+    .map((row) => fromRow<Message>(row as Record<string, unknown>))
+    .reverse()
+  return { messages, hasMore }
+}
+
+/**
+ * Live message feed: load latest page only, then patch from realtime.
+ * Never re-downloads the full conversation on each event.
+ */
 export function subscribeToMessages(
   conversationId: string,
-  onData: (messages: Message[]) => void
+  onData: (messages: Message[]) => void,
+  onMeta?: (meta: { hasMore: boolean }) => void,
 ): Unsubscribe {
-  const fetch = () =>
-    supabase
-      .from('messages')
-      .select('*')
-      .eq('conversation_id', conversationId)
-      .order('timestamp', { ascending: true })
-      .then(({ data }) => onData((data ?? []).map(fromRow<Message>)))
+  let current: Message[] = []
+  let hasMore = false
+  let cancelled = false
 
-  fetch()
+  const emit = () => {
+    if (!cancelled) onData(current)
+  }
+
+  const loadInitial = async () => {
+    try {
+      const page = await fetchMessagesPage(conversationId)
+      if (cancelled) return
+      current = page.messages
+      hasMore = page.hasMore
+      onMeta?.({ hasMore })
+      emit()
+    } catch {
+      if (!cancelled) {
+        current = []
+        emit()
+      }
+    }
+  }
+
+  loadInitial()
 
   const channel = supabase
-    .channel(`messages:${conversationId}:${crypto.randomUUID()}`)
+    .channel(`messages:${conversationId}`)
     .on(
       'postgres_changes',
-      { event: '*', schema: 'public', table: 'messages', filter: `conversation_id=eq.${conversationId}` },
-      fetch
+      {
+        event: '*',
+        schema: 'public',
+        table: 'messages',
+        filter: `conversation_id=eq.${conversationId}`,
+      },
+      (payload) => {
+        if (payload.eventType === 'INSERT') {
+          const msg = fromRow<Message>(payload.new as Record<string, unknown>)
+          if (current.some((m) => m.id === msg.id)) return
+          current = [...current, msg]
+          emit()
+          return
+        }
+        if (payload.eventType === 'UPDATE') {
+          const msg = fromRow<Message>(payload.new as Record<string, unknown>)
+          const idx = current.findIndex((m) => m.id === msg.id)
+          if (idx === -1) {
+            // Outside loaded window — ignore (keeps egress down)
+            return
+          }
+          current = current.map((m) => (m.id === msg.id ? msg : m))
+          emit()
+          return
+        }
+        if (payload.eventType === 'DELETE') {
+          const oldId = (payload.old as { id?: string })?.id
+          if (!oldId) return
+          current = current.filter((m) => m.id !== oldId)
+          emit()
+        }
+      },
     )
     .subscribe()
 
-  return () => { supabase.removeChannel(channel) }
+  return () => {
+    cancelled = true
+    supabase.removeChannel(channel)
+  }
+}
+
+export async function loadOlderMessages(
+  conversationId: string,
+  oldestTimestamp: string,
+): Promise<{ messages: Message[]; hasMore: boolean }> {
+  return fetchMessagesPage(conversationId, { before: oldestTimestamp })
 }
 
 export async function addMessage(

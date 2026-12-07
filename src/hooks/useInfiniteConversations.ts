@@ -18,7 +18,7 @@ function clearUnread(old: ConvQueryData | undefined, test: (c: Conversation) => 
   }
 }
 
-const PAGE_SIZE = 50
+const PAGE_SIZE = 30
 
 export function useInfiniteConversations(filters: InboxFilters) {
   const organizationId = useTenantStore((s) => s.activeOrganizationId)
