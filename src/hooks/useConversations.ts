@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  fetchMessagesPage,
   loadOlderMessages,
   subscribeToConversations,
   subscribeToMessages,
@@ -50,6 +51,7 @@ export function useMessages(conversationId: string | null) {
   const [messages, setMessages] = useState<Message[]>([])
   const [hasMore, setHasMore] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
 
   useEffect(() => {
     if (!conversationId) {
@@ -85,5 +87,21 @@ export function useMessages(conversationId: string | null) {
     }
   }, [conversationId, hasMore, loadingOlder, messages])
 
-  return { messages, hasMore, loadingOlder, loadOlder }
+  const refresh = useCallback(async () => {
+    if (!conversationId) return
+    setRefreshing(true)
+    try {
+      const page = await fetchMessagesPage(conversationId)
+      setMessages((prev) => {
+        const byId = new Map(prev.map((m) => [m.id, m]))
+        for (const m of page.messages) byId.set(m.id, m)
+        return Array.from(byId.values()).sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+      })
+      setHasMore(page.hasMore)
+    } finally {
+      setRefreshing(false)
+    }
+  }, [conversationId])
+
+  return { messages, hasMore, loadingOlder, loadOlder, refresh, refreshing }
 }

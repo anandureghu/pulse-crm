@@ -65,8 +65,10 @@ export default function Inbox() {
     conversations,
     isLoading: loading,
     isFetchingNextPage,
+    isRefetching,
     hasNextPage,
     fetchNextPage,
+    refetch: refetchConversations,
     markConversationRead,
     markAllRead,
   } = useInfiniteConversations(filters)
@@ -104,7 +106,14 @@ export default function Inbox() {
   const { blacklistedPhones, addEntry: addBlacklistEntry } = useBlacklist()
   const [blacklisting, setBlacklisting] = useState(false)
 
-  const { messages, hasMore: hasOlderMessages, loadingOlder, loadOlder } = useMessages(selected)
+  const {
+    messages,
+    hasMore: hasOlderMessages,
+    loadingOlder,
+    loadOlder,
+    refresh: refreshMessages,
+    refreshing: refreshingMessages,
+  } = useMessages(selected)
   const conv = conversations.find((c) => c.id === selected)
   const selectedCustomer = conv
     ? customers.find((c) => c.id === conv.customerId)
@@ -610,6 +619,22 @@ export default function Inbox() {
         <div className="p-4 border-b border-gray-200 space-y-2 flex-shrink-0">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-semibold text-gray-800">Inbox</h2>
+            <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => refetchConversations()}
+              disabled={isRefetching}
+              className="text-gray-400 hover:text-gray-600 disabled:opacity-40 p-1.5 rounded-lg hover:bg-gray-100"
+              aria-label="Refresh conversations"
+              title="Refresh conversations"
+            >
+              <svg
+                width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden
+                className={isRefetching ? 'animate-spin' : ''}
+              >
+                <path d="M13.65 2.35A6.5 6.5 0 1 0 14.5 8h-1.3A5.2 5.2 0 1 1 11.8 3.9L9.5 6.2h4.8V1.4l-1.65.95z" fill="currentColor"/>
+              </svg>
+            </button>
             <button
               type="button"
               onClick={() => setFiltersOpen(true)}
@@ -630,6 +655,7 @@ export default function Inbox() {
                 </span>
               )}
             </button>
+            </div>
           </div>
           <input
             type="text"
@@ -865,6 +891,22 @@ export default function Inbox() {
                   )}
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => refreshMessages()}
+                disabled={refreshingMessages}
+                className="text-gray-400 hover:text-gray-600 disabled:opacity-40 p-1.5 rounded-lg hover:bg-gray-100 flex-shrink-0"
+                aria-label="Refresh messages"
+                title="Refresh messages"
+              >
+                <svg
+                  width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden
+                  className={refreshingMessages ? 'animate-spin' : ''}
+                >
+                  <path d="M13.65 2.35A6.5 6.5 0 1 0 14.5 8h-1.3A5.2 5.2 0 1 1 11.8 3.9L9.5 6.2h4.8V1.4l-1.65.95z" fill="currentColor"/>
+                </svg>
+              </button>
 
               <div className="relative flex-shrink-0" ref={actionsRef}>
                 <button

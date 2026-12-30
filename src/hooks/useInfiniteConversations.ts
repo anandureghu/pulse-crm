@@ -115,8 +115,10 @@ export function useInfiniteConversations(filters: InboxFilters) {
     conversations,
     isLoading: result.isLoading,
     isFetchingNextPage: result.isFetchingNextPage,
+    isRefetching: result.isRefetching,
     hasNextPage: result.hasNextPage,
     fetchNextPage: result.fetchNextPage,
+    refetch: result.refetch,
     markConversationRead,
     markAllRead,
   }
