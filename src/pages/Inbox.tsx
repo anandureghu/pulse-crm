@@ -736,12 +736,12 @@ export default function Inbox() {
           data-testid="inbox-conversation-list"
         >
           {loading && <p className="text-sm text-gray-400 p-4">Loading…</p>}
-          {!loading && tabFiltered.length === 0 && (
+          {!loading && tabFiltered.length === 0 && !hasNextPage && (
             <p className="text-sm text-gray-400 p-4">
               {search || activeFilterCount > 0 ? 'No matches.' : activeTab === 'groups' ? 'No group chats yet.' : 'No conversations yet.'}
             </p>
           )}
-          {!loading && tabFiltered.length > 0 && (
+          {!loading && (tabFiltered.length > 0 || hasNextPage) && (
             <>
               <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
                 {virtualizer.getVirtualItems().map((virtualItem) => {
@@ -825,7 +825,9 @@ export default function Inbox() {
                 aria-hidden={!hasNextPage && !isFetchingNextPage}
               >
                 {isFetchingNextPage && (
-                  <span className="text-xs text-gray-400">Loading more…</span>
+                  <span className="text-xs text-gray-400">
+                    {tabFiltered.length === 0 ? 'Searching for more…' : 'Loading more…'}
+                  </span>
                 )}
               </div>
             </>
